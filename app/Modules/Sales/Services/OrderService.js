@@ -143,8 +143,17 @@ const WebhookService = use('App/Services/WebhookService')
     async createdOrders(orderData, userId = null, request = null) {
        const order = await new CreateOrderUseCase().execute(orderData, userId, request);
        
+       // Pagamento online (WiPay): a equipa só é avisada quando o pagamento for confirmado
+       // (o Nest envia as notificações no callback da WiPay). Até lá a encomenda aguarda pagamento.
+       const Database = use('Database')
+       let awaitingOnlinePayment = false
+       if (order && order.id && order.paymentId) {
+         const pay = await Database.table('order_payments').where('id', order.paymentId).select('paymentStatus').first()
+         awaitingOnlinePayment = !!pay && pay.paymentStatus === 'awaiting_payment'
+       }
+
        // Enviar notificações em background (não aguardar)
-       if (order && order.id) {
+       if (order && order.id && !awaitingOnlinePayment) {
          const orderItems = orderData.items || []
          
          // 1. Notificações Firebase (push notifications para mobile)
